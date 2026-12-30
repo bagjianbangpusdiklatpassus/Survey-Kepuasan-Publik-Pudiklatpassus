@@ -201,7 +201,92 @@ async function loadAdminRecap() {
 }
 
 // Export ke CSV
+// Helper escape CSV (aman untuk koma, titik koma, tanda kutip, dan enter)
+function csvCell(value, delimiter = ';') {
+    const str = String(value ?? '')
+        .replace(/\r\n|\r|\n/g, ' ') // hilangkan enter agar tidak memecah baris
+        .trim();
+    const needsQuote = str.includes(delimiter) || str.includes('"') || str.includes('\n');
+    const escaped = str.replace(/"/g, '""');
+    return needsQuote ? `"${escaped}"` : escaped;
+}
+
+// Format tanggal lokal yang mudah dibaca di rekap
+function formatTanggalId(isoString) {
+    if (!isoString) return '';
+    const d = new Date(isoString);
+    return d.toLocaleString('id-ID', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+}
+
+// Export ke CSV (UTF-8 BOM + delimiter ';' agar rapi di Excel Indonesia)
 document.getElementById('export-csv-btn').addEventListener('click', () => {
+    if (!cachedData.length) return alert('Belum ada data untuk diexport.');
+
+    const delimiter = ';';
+    const headers = [
+        'No',
+        'Waktu',
+        'Nama',
+        'Pendidikan',
+        'Usia',
+        'No HP',
+        'Kategori',
+        'Q1 (Persyaratan)',
+        'Q2 (Prosedur)',
+        'Q3 (Waktu)',
+        'Q4 (Biaya)',
+        'Q5 (Produk)',
+        'Q6 (Kompetensi)',
+        'Q7 (Perilaku)',
+        'Q8 (Pengaduan)',
+        'Rata-rata',
+        'Kritik & Saran'
+    ];
+
+    const lines = [`sep=${delimiter}`];
+    lines.push(headers.map(h => csvCell(h, delimiter)).join(delimiter));
+
+    cachedData.forEach((r, i) => {
+        const scores = [r.q1, r.q2, r.q3, r.q4, r.q5, r.q6, r.q7, r.q8].map(n => Number(n) || 0);
+        const avg = (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2);
+
+        // Formula Excel agar nol di depan No HP tidak hilang saat dibuka
+        const hpFormula = r.no_hp ? `="${String(r.no_hp).replace(/"/g, '')}"` : '';
+
+        const row = [
+            i + 1,
+            formatTanggalId(r.created_at),
+            r.nama,
+            r.pendidikan,
+            r.usia,
+            hpFormula,
+            r.kategori,
+            ...scores,
+            avg,
+            r.kritik_saran || ''
+        ];
+
+        lines.push(row.map((cell, idx) => (idx === 5 ? cell : csvCell(cell, delimiter))).join(delimiter));
+    });
+
+    // \uFEFF = UTF-8 BOM agar karakter Indonesia tidak rusak di Excel
+    const csvContent = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Rekap_SPKP_Pusdiklatpassus_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+});
     if (!cachedData.length) return alert('Belum ada data untuk diexport.');
     const headers = ['Waktu', 'Nama', 'Pendidikan', 'Usia', 'No HP', 'Kategori', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8', 'Kritik & Saran'];
     const rows = cachedData.map(r => [
